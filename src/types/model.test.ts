@@ -16,17 +16,37 @@ const validModel = {
 };
 
 describe("modelSchema", () => {
-  it("accepts valid model data", () => {
+  it("accepts valid optional pricing fields", () => {
+    expect(
+      modelSchema.safeParse({
+        ...validModel,
+        cachedInputPricePerMillionTokens: 0,
+        batchInputPricePerMillionTokens: 0,
+        batchOutputPricePerMillionTokens: 0,
+      }).success,
+    ).toBe(true);
+  });
+
+  it("accepts model data without optional pricing fields", () => {
     expect(modelSchema.safeParse(validModel).success).toBe(true);
   });
 
   it.each([
     ["negative input price", { inputPricePerMillionTokens: -0.01 }],
     ["negative output price", { outputPricePerMillionTokens: -0.01 }],
+    ["negative cached input price", { cachedInputPricePerMillionTokens: -0.01 }],
+    ["negative batch input price", { batchInputPricePerMillionTokens: -0.01 }],
+    ["negative batch output price", { batchOutputPricePerMillionTokens: -0.01 }],
     ["infinite input price", { inputPricePerMillionTokens: Number.POSITIVE_INFINITY }],
     ["infinite output price", { outputPricePerMillionTokens: Number.POSITIVE_INFINITY }],
+    ["infinite cached input price", { cachedInputPricePerMillionTokens: Number.POSITIVE_INFINITY }],
+    ["infinite batch input price", { batchInputPricePerMillionTokens: Number.POSITIVE_INFINITY }],
+    ["infinite batch output price", { batchOutputPricePerMillionTokens: Number.POSITIVE_INFINITY }],
     ["NaN input price", { inputPricePerMillionTokens: Number.NaN }],
     ["NaN output price", { outputPricePerMillionTokens: Number.NaN }],
+    ["NaN cached input price", { cachedInputPricePerMillionTokens: Number.NaN }],
+    ["NaN batch input price", { batchInputPricePerMillionTokens: Number.NaN }],
+    ["NaN batch output price", { batchOutputPricePerMillionTokens: Number.NaN }],
     ["unsupported provider", { provider: "Unsupported" }],
     ["unsupported quality tier", { qualityTier: "premium" }],
     ["invalid pricing source URL", { pricingSourceUrl: "not-a-url" }],
