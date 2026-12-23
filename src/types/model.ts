@@ -9,6 +9,8 @@ export const modelSchema = z.object({
   inputPricePerMillionTokens: z.number().finite().nonnegative(),
   outputPricePerMillionTokens: z.number().finite().nonnegative(),
   cachedInputPricePerMillionTokens: z.number().finite().nonnegative().optional(),
+  cacheWritePricePerMillionTokens: z.number().finite().nonnegative().optional(),
+  cacheReadPricePerMillionTokens: z.number().finite().nonnegative().optional(),
   batchInputPricePerMillionTokens: z.number().finite().nonnegative().optional(),
   batchOutputPricePerMillionTokens: z.number().finite().nonnegative().optional(),
   pricingSourceUrl: z.url({ protocol: /^https$/ }),
