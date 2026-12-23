@@ -1,0 +1,55 @@
+import { modelSchema, type Model } from "@/types/model";
+
+// Google's Gemini 4 cache-pricing change is scheduled for January 12, 2027.
+// These rates were verified on December 23, 2026.
+export const googleModels: Model[] = [
+  // Google documents implicit caching for these models; explicit cache writes are unsupported.
+  modelSchema.parse({
+    id: "gemini-4-carbon",
+    name: "Gemini Carbon",
+    provider: "Google Gemini",
+    qualityTier: "high",
+    inputPricePerMillionTokens: 4,
+    outputPricePerMillionTokens: 20,
+    cachedInputPricePerMillionTokens: 0.2,
+    batchInputPricePerMillionTokens: 2,
+    batchOutputPricePerMillionTokens: 10,
+    pricingSourceUrl: "https://aistudio.google.com/docs/pricing",
+    pricingVerifiedAt: "2026-12-23T00:00:00.000Z",
+    currency: "USD",
+    supportsPromptCaching: true,
+    supportsBatch: true,
+  }),
+  modelSchema.parse({
+    id: "gemini-4-neon",
+    name: "Gemini Neon",
+    provider: "Google Gemini",
+    qualityTier: "standard",
+    inputPricePerMillionTokens: 3,
+    outputPricePerMillionTokens: 15,
+    cachedInputPricePerMillionTokens: 0.15,
+    batchInputPricePerMillionTokens: 1.5,
+    batchOutputPricePerMillionTokens: 7.5,
+    pricingSourceUrl: "https://aistudio.google.com/docs/pricing",
+    pricingVerifiedAt: "2026-12-23T00:00:00.000Z",
+    currency: "USD",
+    supportsPromptCaching: true,
+    supportsBatch: true,
+  }),
+  modelSchema.parse({
+    id: "gemini-helium",
+    name: "Gemini Helium",
+    provider: "Google Gemini",
+    qualityTier: "low",
+    inputPricePerMillionTokens: 1.5,
+    outputPricePerMillionTokens: 7.5,
+    cachedInputPricePerMillionTokens: 0.075,
+    batchInputPricePerMillionTokens: 0.75,
+    batchOutputPricePerMillionTokens: 3.75,
+    pricingSourceUrl: "https://aistudio.google.com/docs/pricing",
+    pricingVerifiedAt: "2026-12-23T00:00:00.000Z",
+    currency: "USD",
+    supportsPromptCaching: true,
+    supportsBatch: true,
+  }),
+];
