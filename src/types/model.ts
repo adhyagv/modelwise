@@ -1,0 +1,15 @@
+import { z } from "zod";
+import { workloadSchema } from "./workload";
+
+export const modelSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  provider: workloadSchema.shape.provider,
+  qualityTier: workloadSchema.shape.requiredQualityTier,
+  inputPricePerMillionTokens: z.number().finite().nonnegative(),
+  outputPricePerMillionTokens: z.number().finite().nonnegative(),
+  supportsPromptCaching: z.boolean(),
+  supportsBatch: z.boolean(),
+});
+
+export type Model = z.infer<typeof modelSchema>;
