@@ -8,6 +8,9 @@ const validModel = {
   qualityTier: "standard",
   inputPricePerMillionTokens: 0,
   outputPricePerMillionTokens: 0,
+  pricingSourceUrl: "https://provider.example/pricing",
+  pricingVerifiedAt: "2026-12-23T00:00:00.000Z",
+  currency: "USD",
   supportsPromptCaching: true,
   supportsBatch: false,
 };
@@ -26,6 +29,11 @@ describe("modelSchema", () => {
     ["NaN output price", { outputPricePerMillionTokens: Number.NaN }],
     ["unsupported provider", { provider: "Unsupported" }],
     ["unsupported quality tier", { qualityTier: "premium" }],
+    ["invalid pricing source URL", { pricingSourceUrl: "not-a-url" }],
+    ["valid HTTP pricing source URL", { pricingSourceUrl: "http://provider.example/pricing" }],
+    ["invalid pricing verification date", { pricingVerifiedAt: "not-a-date" }],
+    ["impossible pricing verification date", { pricingVerifiedAt: "2026-02-30T00:00:00.000Z" }],
+    ["unsupported currency", { currency: "EUR" }],
   ])("rejects %s", (_description, invalidFields) => {
     expect(modelSchema.safeParse({ ...validModel, ...invalidFields }).success).toBe(
       false,

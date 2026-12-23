@@ -8,6 +8,9 @@ export const modelSchema = z.object({
   qualityTier: workloadSchema.shape.requiredQualityTier,
   inputPricePerMillionTokens: z.number().finite().nonnegative(),
   outputPricePerMillionTokens: z.number().finite().nonnegative(),
+  pricingSourceUrl: z.url({ protocol: /^https$/ }),
+  pricingVerifiedAt: z.iso.datetime(),
+  currency: z.literal("USD"),
   supportsPromptCaching: z.boolean(),
   supportsBatch: z.boolean(),
 });
