@@ -1,36 +1,118 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# ModelWise
 
-## Getting Started
+ModelWise is a prototype for comparing estimated LLM API costs against a
+representative workload. It is intended for developers and teams that want to
+compare catalogue pricing across providers before choosing a model. The current
+application is a client-side calculator, not a hosted analytics or billing
+product.
 
-First, run the development server:
+## Features that work
 
-```bash
+- Enter monthly request volume, average input/output tokens, and a required
+  catalogue quality tier.
+- Select a current baseline model and compare it with models from six
+  provider/hosting catalogues.
+- Optionally enter explicit cached-input tokens, cache-write tokens, and a
+  cache-write TTL. Cache use is never inferred from repeated prefixes.
+- Compare an all-Standard or all-Batch workload. A model is not Batch-priced
+  when eligibility or a required Batch price is unknown.
+- Calculate estimates with the deterministic engine; rank complete estimates
+  by monthly cost; show cost per request and savings against a complete
+  baseline.
+- Exclude incomplete estimates with pricing issues, and show catalogue pricing
+  sources and verification dates.
+- Validate form inputs and pricing/workload data with Zod.
+
+The catalogue currently contains 18 model entries. Pricing evidence and
+discrepancies recorded during the catalogue audit are in
+[PRICING_AUDIT.md](./PRICING_AUDIT.md). Read
+[PRICING_SOURCES.md](./PRICING_SOURCES.md) for the evidence boundary and
+pricing caveats.
+
+## Technology
+
+- Next.js 16 App Router and React 19
+- TypeScript
+- Zod 4 for runtime schemas
+- Vitest 4, jsdom, and ESLint
+- Exact rational/BigInt arithmetic in the cost engine; no LLM is used for
+  mathematical calculations
+
+## Run locally
+
+Use Node.js 24 (the CI workflow's configured version) and npm.
+
+```powershell
+npm ci
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open <http://localhost:3000>. Enter a workload and choose a baseline model,
+then submit **Compare models**. Results are calculated in the browser and are
+not saved.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Environment variables
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+The only variable in [.env.example](./.env.example) is
+`NEXT_PUBLIC_APP_URL`. It is currently unused by application code and may be
+left blank for local development. No API keys or third-party service
+credentials are required for the current calculator. There is no Supabase,
+Resend, or LLM provider integration.
 
-## Learn More
+## Checks
 
-To learn more about Next.js, take a look at the following resources:
+```powershell
+npm test
+npx tsc --noEmit
+npm run lint
+npm run build
+```
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+At documentation time, `npm test` passes 127 tests in 12 files. GitHub Actions
+is configured to run these checks on pushes and pull requests to `main`; see
+[.github/workflows/ci.yml](./.github/workflows/ci.yml).
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Limitations
 
-## Deploy on Vercel
+- A comparison accepts one workload at a time. It does not save or manage
+  multiple workload profiles.
+- It uses the entered averages as a representative request. Context-length
+  thresholds are applied to that average, which may not reflect a distribution
+  of request sizes.
+- The quality tiers are catalogue classifications, not independently
+  benchmarked quality results. See [MODEL_TIERS.md](./MODEL_TIERS.md).
+- Region and optional service-tier modifiers are represented by the pricing
+  model but are not selectable in the comparison UI. The UI uses the
+  catalogue's base/global prices and selected Standard/Batch mode.
+- Time-dependent rates that require a timestamp/holiday status cannot be
+  resolved in the current UI and are excluded with an explanation.
+- The comparison and catalogue are client-side. There is no authentication,
+  persistence, server-side API, rate limiting, report sharing, lead capture,
+  email, chart dashboard, intelligent routing, or AI intake.
+- Catalogue prices can change. Consult the provider source linked with each
+  result before making a purchasing decision.
+- A successful local build does not mean the project has been deployed.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Screenshots and demo
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+No screenshot or demo video is included yet. Replace these placeholders only
+with real captures of the current application.
+
+- **Desktop screenshot:** _Placeholder — not captured yet._
+- **Mobile screenshot:** _Placeholder — not captured yet._
+- **Demo video:** _Placeholder — not recorded yet._
+
+## Project documentation
+
+- [Architecture](./ARCHITECTURE.md)
+- [Tests](./TESTS.md)
+- [Pricing sources and assumptions](./PRICING_SOURCES.md)
+- [Model quality tiers](./MODEL_TIERS.md)
+- [Build log](./BUILD_LOG.md)
+- [Retrospective](./RETRO.md)
+- [AI prompts](./PROMPTS.md)
+- [Go-to-market hypotheses](./GTM.md)
+- [Unit economics framework](./UNIT_ECONOMICS.md)
+- [Customer conversations](./CUSTOMER_CONVERSATIONS.md)
+- [Landing copy](./LANDING_COPY.md)
+- [Metrics](./METRICS.md)
