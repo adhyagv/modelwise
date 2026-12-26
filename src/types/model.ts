@@ -1,24 +1,155 @@
 import { z } from "zod";
 import { workloadSchema } from "./workload";
 
-export const modelSchema = z.object({
+const pricingValueSchema = z.number().finite().nonnegative();
+
+const cacheWritePriceSchema = z.object({
+  ttlMinutes: z.number().int().positive(),
+  pricePerMillionTokens: pricingValueSchema,
+});
+
+const utcTimeSchema = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/);
+
+const pricingRatesSchema = z.object({
+  inputPricePerMillionTokens: pricingValueSchema.optional(),
+  outputPricePerMillionTokens: pricingValueSchema.optional(),
+  cachedInputPricePerMillionTokens: pricingValueSchema.optional(),
+  cacheReadPricePerMillionTokens: pricingValueSchema.optional(),
+  cacheWritePricesPerMillionTokens: z.array(cacheWritePriceSchema).optional(),
+  batchCacheWritePricesPerMillionTokens: z.array(cacheWritePriceSchema).optional(),
+  batchInputPricePerMillionTokens: pricingValueSchema.optional(),
+  batchOutputPricePerMillionTokens: pricingValueSchema.optional(),
+  batchCachedInputPricePerMillionTokens: pricingValueSchema.optional(),
+});
+
+const pricingModifierSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
-  provider: workloadSchema.shape.provider,
-  qualityTier: workloadSchema.shape.requiredQualityTier,
-  inputPricePerMillionTokens: z.number().finite().nonnegative(),
-  outputPricePerMillionTokens: z.number().finite().nonnegative(),
-  cachedInputPricePerMillionTokens: z.number().finite().nonnegative().optional(),
-  cacheWritePricePerMillionTokens: z.number().finite().nonnegative().optional(),
-  cacheWrite1HourPricePerMillionTokens: z.number().finite().nonnegative().optional(),
-  cacheReadPricePerMillionTokens: z.number().finite().nonnegative().optional(),
-  batchInputPricePerMillionTokens: z.number().finite().nonnegative().optional(),
-  batchOutputPricePerMillionTokens: z.number().finite().nonnegative().optional(),
-  pricingSourceUrl: z.url({ protocol: /^https$/ }),
-  pricingVerifiedAt: z.iso.datetime(),
-  currency: z.literal("USD"),
-  supportsPromptCaching: z.boolean(),
-  supportsBatch: z.boolean(),
+  kind: z.enum([
+    "service-tier",
+    "regional",
+    "background-completion",
+    "effective-date",
+  ]),
+  multiplier: pricingValueSchema,
+  appliesTo: z
+    .array(
+      z.enum([
+        "input",
+        "output",
+        "cached-input",
+        "cache-read",
+        "cache-write",
+      ]),
+    )
+    .nonempty(),
+  appliesWhen: z.string().min(1),
+  effectiveFrom: z.iso.date().optional(),
+  effectiveThrough: z.iso.date().optional(),
+  windowHours: z.number().int().positive().optional(),
+  ttlMinutes: z.number().int().positive().optional(),
+  combinedMultiplier: z.number().finite().positive().optional(),
+  stacking: z.enum(["stacks", "override", "special-case"]).optional(),
+  combinesWith: z.array(z.string().min(1)).optional(),
+  rateFormula: z.enum(["selected-input-rate"]).optional(),
+  appliesToRequestModes: z.array(z.enum(["standard", "batch"])).nonempty().optional(),
 });
+
+export const modelSchema = z
+  .object({
+    id: z.string().min(1),
+    name: z.string().min(1),
+    apiModelIdStatus: z.enum(["verified", "needs-review"]),
+    provider: workloadSchema.shape.provider,
+    qualityTier: workloadSchema.shape.requiredQualityTier,
+    inputPricePerMillionTokens: pricingValueSchema,
+    outputPricePerMillionTokens: pricingValueSchema,
+    cachedInputPricePerMillionTokens: pricingValueSchema.optional(),
+    cachedInputPricingStatus: z.enum([
+      "documented-discount",
+      "standard-rate",
+      "implicit-only",
+      "unknown",
+    ]),
+    cacheWritePricePerMillionTokens: pricingValueSchema.optional(),
+    cacheWrite1HourPricePerMillionTokens: pricingValueSchema.optional(),
+    cacheWritePricesPerMillionTokens: z.array(cacheWritePriceSchema).optional(),
+    batchCacheWritePricesPerMillionTokens: z
+      .array(cacheWritePriceSchema)
+      .optional(),
+    cacheReadPricePerMillionTokens: pricingValueSchema.optional(),
+    batchInputPricePerMillionTokens: pricingValueSchema.optional(),
+    batchOutputPricePerMillionTokens: pricingValueSchema.optional(),
+    batchCachedInputPricePerMillionTokens: pricingValueSchema.optional(),
+    contextPricingTiers: z
+      .array(
+        z.object({
+          inputTokensAbove: z.number().int().positive(),
+          rates: pricingRatesSchema,
+        }),
+      )
+      .optional(),
+    timePricingSchedule: z
+      .object({
+        timezone: z.string().min(1),
+        peakWindows: z.array(
+          z.object({
+            daysOfWeek: z.array(z.number().int().min(1).max(7)).nonempty(),
+            startUTC: utcTimeSchema,
+            endUTC: utcTimeSchema,
+          }),
+        ),
+        excludedHolidayDescription: z.string().min(1),
+        offPeakMultiplier: z.number().finite().positive(),
+        appliesTo: z.array(
+          z.enum(["input", "output", "cached-input", "cache-read"]),
+        ),
+      })
+      .optional(),
+    pricingModifiers: z.array(pricingModifierSchema).optional(),
+    pricingSourceUrl: z.url({ protocol: /^https$/ }),
+    pricingVerifiedAt: z.iso.datetime(),
+    currency: z.literal("USD"),
+    supportsPromptCaching: z.union([z.boolean(), z.literal("unknown")]),
+    supportsBatch: z.union([z.boolean(), z.literal("unknown")]),
+  })
+  .superRefine((model, context) => {
+    const modifierIds = new Set<string>();
+    for (const [index, modifier] of (model.pricingModifiers ?? []).entries()) {
+      if (modifierIds.has(modifier.id)) {
+        context.addIssue({
+          code: "custom",
+          message: `Duplicate pricing modifier ID "${modifier.id}".`,
+          path: ["pricingModifiers", index, "id"],
+        });
+      }
+      modifierIds.add(modifier.id);
+
+      if (
+        modifier.rateFormula &&
+        (!modifier.appliesTo.includes("cache-write") ||
+          modifier.ttlMinutes === undefined)
+      ) {
+        context.addIssue({
+          code: "custom",
+          message:
+            "A cache-write rate formula requires a cache-write category and explicit TTL.",
+          path: ["pricingModifiers", index],
+        });
+      }
+    }
+
+    for (const [index, modifier] of (model.pricingModifiers ?? []).entries()) {
+      for (const id of modifier.combinesWith ?? []) {
+        if (!modifierIds.has(id)) {
+          context.addIssue({
+            code: "custom",
+            message: `Combined pricing modifier "${id}" is not defined for this model.`,
+            path: ["pricingModifiers", index, "combinesWith"],
+          });
+        }
+      }
+    }
+  });
 
 export type Model = z.infer<typeof modelSchema>;

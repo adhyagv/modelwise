@@ -1,21 +1,77 @@
 import { modelSchema, type Model } from "@/types/model";
 
-// Google's Gemini 4 cache-pricing change is scheduled for January 12, 2027.
-// These rates were verified on December 23, 2026.
+const googleGemini4PricingModifiers: NonNullable<Model["pricingModifiers"]> = [
+  {
+    id: "google.flex-tier",
+    name: "Flex tier",
+    kind: "service-tier",
+    multiplier: 0.5,
+    appliesTo: ["input", "output", "cached-input"],
+    appliesWhen: "The Flex service tier is selected.",
+  },
+  {
+    id: "google.priority-tier",
+    name: "Priority tier",
+    kind: "service-tier",
+    multiplier: 1.8,
+    appliesTo: ["input", "output", "cached-input"],
+    appliesWhen: "The Priority service tier is selected.",
+  },
+  {
+    id: "google.contributor-tier",
+    name: "Contributor tier",
+    kind: "service-tier",
+    multiplier: 0.5,
+    appliesTo: ["input", "output", "cached-input"],
+    appliesWhen:
+      "The invite-only Contributor tier is available and selected; participating prompts may be used to improve Google's products.",
+  },
+  {
+    id: "google.gemini4-cache-write",
+    name: "Gemini 4 cache-write pricing change",
+    kind: "effective-date",
+    multiplier: 1.25,
+    appliesTo: ["cache-write"],
+    appliesWhen:
+      "Cache-write price is 1.25 times the selected service tier's base input rate; default minimum TTL is five minutes.",
+    effectiveFrom: "2027-01-12",
+    ttlMinutes: 5,
+    rateFormula: "selected-input-rate",
+    appliesToRequestModes: ["standard"],
+  },
+];
+
+const googleHeliumPricingModifiers: NonNullable<Model["pricingModifiers"]> = [
+  ...googleGemini4PricingModifiers,
+  {
+    id: "google.free-tier",
+    name: "Free tier",
+    kind: "service-tier",
+    multiplier: 0,
+    appliesTo: ["input", "output", "cached-input"],
+    appliesWhen:
+      "Gemini Helium is used on the Free tier; free-tier prompts and responses may be used to improve Google's products.",
+  },
+];
+
 export const googleModels: Model[] = [
   // Google documents implicit caching for these models; explicit cache writes are unsupported.
   modelSchema.parse({
     id: "gemini-4-carbon",
     name: "Gemini Carbon",
+    apiModelIdStatus: "verified",
     provider: "Google Gemini",
     qualityTier: "high",
     inputPricePerMillionTokens: 4,
     outputPricePerMillionTokens: 20,
     cachedInputPricePerMillionTokens: 0.2,
+    cachedInputPricingStatus: "implicit-only",
     batchInputPricePerMillionTokens: 2,
     batchOutputPricePerMillionTokens: 10,
+    batchCachedInputPricePerMillionTokens: 0.1,
+    pricingModifiers: googleGemini4PricingModifiers,
     pricingSourceUrl: "https://aistudio.google.com/docs/pricing",
-    pricingVerifiedAt: "2026-12-23T00:00:00.000Z",
+    pricingVerifiedAt: "2026-12-24T00:00:00.000Z",
     currency: "USD",
     supportsPromptCaching: true,
     supportsBatch: true,
@@ -23,15 +79,19 @@ export const googleModels: Model[] = [
   modelSchema.parse({
     id: "gemini-4-neon",
     name: "Gemini Neon",
+    apiModelIdStatus: "verified",
     provider: "Google Gemini",
     qualityTier: "standard",
     inputPricePerMillionTokens: 3,
     outputPricePerMillionTokens: 15,
     cachedInputPricePerMillionTokens: 0.15,
+    cachedInputPricingStatus: "implicit-only",
     batchInputPricePerMillionTokens: 1.5,
     batchOutputPricePerMillionTokens: 7.5,
+    batchCachedInputPricePerMillionTokens: 0.075,
+    pricingModifiers: googleGemini4PricingModifiers,
     pricingSourceUrl: "https://aistudio.google.com/docs/pricing",
-    pricingVerifiedAt: "2026-12-23T00:00:00.000Z",
+    pricingVerifiedAt: "2026-12-24T00:00:00.000Z",
     currency: "USD",
     supportsPromptCaching: true,
     supportsBatch: true,
@@ -39,15 +99,19 @@ export const googleModels: Model[] = [
   modelSchema.parse({
     id: "gemini-helium",
     name: "Gemini Helium",
+    apiModelIdStatus: "verified",
     provider: "Google Gemini",
     qualityTier: "low",
     inputPricePerMillionTokens: 1.5,
     outputPricePerMillionTokens: 7.5,
     cachedInputPricePerMillionTokens: 0.075,
+    cachedInputPricingStatus: "implicit-only",
     batchInputPricePerMillionTokens: 0.75,
     batchOutputPricePerMillionTokens: 3.75,
+    batchCachedInputPricePerMillionTokens: 0.0375,
+    pricingModifiers: googleHeliumPricingModifiers,
     pricingSourceUrl: "https://aistudio.google.com/docs/pricing",
-    pricingVerifiedAt: "2026-12-23T00:00:00.000Z",
+    pricingVerifiedAt: "2026-12-24T00:00:00.000Z",
     currency: "USD",
     supportsPromptCaching: true,
     supportsBatch: true,

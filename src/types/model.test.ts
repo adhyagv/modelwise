@@ -4,10 +4,12 @@ import { modelSchema } from "./model";
 const validModel = {
   id: "test-model",
   name: "Test model",
+  apiModelIdStatus: "verified",
   provider: "OpenAI",
   qualityTier: "standard",
   inputPricePerMillionTokens: 0,
   outputPricePerMillionTokens: 0,
+  cachedInputPricingStatus: "unknown",
   pricingSourceUrl: "https://provider.example/pricing",
   pricingVerifiedAt: "2026-12-23T00:00:00.000Z",
   currency: "USD",
@@ -23,9 +25,45 @@ describe("modelSchema", () => {
         cachedInputPricePerMillionTokens: 0,
         cacheWritePricePerMillionTokens: 0,
         cacheWrite1HourPricePerMillionTokens: 0,
+        cacheWritePricesPerMillionTokens: [
+          { ttlMinutes: 5, pricePerMillionTokens: 0 },
+        ],
+        batchCacheWritePricesPerMillionTokens: [
+          { ttlMinutes: 5, pricePerMillionTokens: 0 },
+        ],
         cacheReadPricePerMillionTokens: 0,
         batchInputPricePerMillionTokens: 0,
         batchOutputPricePerMillionTokens: 0,
+        batchCachedInputPricePerMillionTokens: 0,
+        contextPricingTiers: [
+          {
+            inputTokensAbove: 100,
+            rates: { inputPricePerMillionTokens: 1 },
+          },
+        ],
+        timePricingSchedule: {
+          timezone: "UTC",
+          peakWindows: [
+            {
+              daysOfWeek: [1],
+              startUTC: "01:00",
+              endUTC: "02:00",
+            },
+          ],
+          excludedHolidayDescription: "No excluded holidays.",
+          offPeakMultiplier: 0.5,
+          appliesTo: ["input"],
+        },
+        pricingModifiers: [
+          {
+            id: "test.regional",
+            name: "Regional",
+            kind: "regional",
+            multiplier: 1.1,
+            appliesTo: ["input"],
+            appliesWhen: "A documented region is selected.",
+          },
+        ],
       }).success,
     ).toBe(true);
   });
@@ -34,12 +72,28 @@ describe("modelSchema", () => {
     expect(modelSchema.safeParse(validModel).success).toBe(true);
   });
 
+  it("accepts explicitly unknown capabilities without filling unknown prices with zero", () => {
+    const result = modelSchema.safeParse({
+      ...validModel,
+      supportsBatch: "unknown",
+      supportsPromptCaching: "unknown",
+      cachedInputPricingStatus: "unknown",
+    });
+
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data.batchInputPricePerMillionTokens).toBeUndefined();
+      expect(result.data.cachedInputPricePerMillionTokens).toBeUndefined();
+    }
+  });
+
   it.each([
     ["negative input price", { inputPricePerMillionTokens: -0.01 }],
     ["negative output price", { outputPricePerMillionTokens: -0.01 }],
     ["negative cached input price", { cachedInputPricePerMillionTokens: -0.01 }],
     ["negative cache write price", { cacheWritePricePerMillionTokens: -0.01 }],
     ["negative one-hour cache write price", { cacheWrite1HourPricePerMillionTokens: -0.01 }],
+    ["zero cache write TTL", { cacheWritePricesPerMillionTokens: [{ ttlMinutes: 0, pricePerMillionTokens: 1 }] }],
     ["negative cache read price", { cacheReadPricePerMillionTokens: -0.01 }],
     ["negative batch input price", { batchInputPricePerMillionTokens: -0.01 }],
     ["negative batch output price", { batchOutputPricePerMillionTokens: -0.01 }],
@@ -66,6 +120,9 @@ describe("modelSchema", () => {
     ["invalid pricing verification date", { pricingVerifiedAt: "not-a-date" }],
     ["impossible pricing verification date", { pricingVerifiedAt: "2026-02-30T00:00:00.000Z" }],
     ["unsupported currency", { currency: "EUR" }],
+    ["unsupported API ID status", { apiModelIdStatus: "maybe" }],
+    ["unsupported cached-input pricing status", { cachedInputPricingStatus: "free" }],
+    ["negative regional multiplier", { pricingModifiers: [{ id: "test.region", name: "Region", kind: "regional", multiplier: -1, appliesTo: ["input"], appliesWhen: "Region selected." }] }],
   ])("rejects %s", (_description, invalidFields) => {
     expect(modelSchema.safeParse({ ...validModel, ...invalidFields }).success).toBe(
       false,

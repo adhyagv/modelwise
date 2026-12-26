@@ -1,4 +1,5 @@
 import Link from "next/link";
+import ModelComparison from "./model-comparison";
 
 export default function Home() {
   return (
@@ -19,11 +20,12 @@ export default function Home() {
           Understand your AI API spending and discover smarter ways to optimise
           costs.
         </p>
-        <button className="primary-button" type="button">
+        <Link className="primary-button" href="#workload-comparison">
           Analyse My AI Costs
           <span aria-hidden="true">-&gt;</span>
-        </button>
+        </Link>
       </section>
+      <ModelComparison />
     </main>
   );
 }
