@@ -2,8 +2,8 @@
 
 ## Current result
 
-At documentation time, `npm test` completes successfully with **12 test files
-and 127 passing tests**.
+The latest `npm test` run completes successfully with **13 test files and 134
+passing tests**.
 
 ```powershell
 npm test
@@ -31,6 +31,8 @@ npm run build
   quality-tier filtering, incomplete-pricing exclusion, deterministic ranking,
   baseline costs, per-request cost, savings, zero-cost baselines, and Batch
   behavior.
+- Saved-workload add/edit/delete list operations, localStorage round-trips,
+  empty storage, malformed/invalid stored data, and storage read/write errors.
 
 Test sources include:
 
@@ -39,6 +41,7 @@ Test sources include:
 - `src/types/workload.test.ts`
 - `src/lib/cost-engine.test.ts`
 - `src/lib/workload-comparison.test.ts`
+- `src/lib/workload-storage.test.ts`
 - `src/lib/example.test.ts` (Vitest/jsdom setup smoke test)
 
 ## Not tested

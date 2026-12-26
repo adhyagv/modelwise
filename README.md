@@ -10,6 +10,8 @@ product.
 
 - Enter monthly request volume, average input/output tokens, and a required
   catalogue quality tier.
+- Create, select, edit, and delete multiple named workload comparisons. Saved
+  workloads persist in this browser's localStorage only.
 - Select a current baseline model and compare it with models from six
   provider/hosting catalogues.
 - Optionally enter explicit cached-input tokens, cache-write tokens, and a
@@ -47,9 +49,10 @@ npm ci
 npm run dev
 ```
 
-Open <http://localhost:3000>. Enter a workload and choose a baseline model,
-then submit **Compare models**. Results are calculated in the browser and are
-not saved.
+Open <http://localhost:3000>. Enter a workload name and assumptions, choose a
+baseline model, then use **Save workload** to keep it in this browser. Select a
+saved workload to switch, edit its values and save again, or delete it. Submit
+**Compare models** to calculate results for the current form values.
 
 ## Environment variables
 
@@ -68,14 +71,15 @@ npm run lint
 npm run build
 ```
 
-At documentation time, `npm test` passes 127 tests in 12 files. GitHub Actions
-is configured to run these checks on pushes and pull requests to `main`; see
+The latest `npm test` run passes 134 tests in 13 files. GitHub Actions is
+configured to run these checks on pushes and pull requests to `main`; see
 [.github/workflows/ci.yml](./.github/workflows/ci.yml).
 
 ## Limitations
 
-- A comparison accepts one workload at a time. It does not save or manage
-  multiple workload profiles.
+- Workloads persist in the current browser's localStorage only. They are not
+  synchronized across devices or backed up; clearing browser storage removes
+  them.
 - It uses the entered averages as a representative request. Context-length
   thresholds are applied to that average, which may not reflect a distribution
   of request sizes.
@@ -86,9 +90,10 @@ is configured to run these checks on pushes and pull requests to `main`; see
   catalogue's base/global prices and selected Standard/Batch mode.
 - Time-dependent rates that require a timestamp/holiday status cannot be
   resolved in the current UI and are excluded with an explanation.
-- The comparison and catalogue are client-side. There is no authentication,
-  persistence, server-side API, rate limiting, report sharing, lead capture,
-  email, chart dashboard, intelligent routing, or AI intake.
+- The comparison and catalogue are client-side. There is no account-based or
+  server-side persistence, authentication, server-side API, rate limiting,
+  report sharing, lead capture, email, chart dashboard, intelligent routing,
+  or AI intake.
 - Catalogue prices can change. Consult the provider source linked with each
   result before making a purchasing decision.
 - A successful local build does not mean the project has been deployed.

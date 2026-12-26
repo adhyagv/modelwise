@@ -1,14 +1,45 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import {
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type FormEvent,
+} from "react";
 import { allModels } from "@/data/model-registry";
-import { workloadComparisonInputSchema } from "@/types/workload-comparison";
+import {
+  workloadComparisonInputSchema,
+  type WorkloadComparisonInput,
+} from "@/types/workload-comparison";
 import {
   compareWorkloadAcrossModels,
   type WorkloadComparisonResult,
 } from "@/lib/workload-comparison";
+import {
+  getSavedWorkloadsSnapshot,
+  getServerSavedWorkloadsSnapshot,
+  parseSavedWorkloadsSnapshot,
+  pendingSavedWorkloadsSnapshot,
+  removeSavedWorkload,
+  saveWorkloads,
+  savedWorkloadSchema,
+  subscribeToSavedWorkloads,
+  upsertSavedWorkload,
+  type SavedWorkload,
+} from "@/lib/workload-storage";
 
 const qualityOrder = ["low", "standard", "high"] as const;
+
+const initialComparisonInput: WorkloadComparisonInput = {
+  monthlyRequestVolume: 10_000,
+  averageInputTokensPerRequest: 1_000,
+  averageOutputTokensPerRequest: 500,
+  requiredQualityTier: "standard",
+  cachedInputTokensPerRequest: 0,
+  cacheWriteTokensPerRequest: 0,
+  batchProcessingPreference: "standard",
+  baselineModelId: "",
+};
 
 function formatUsd(value: number): string {
   return new Intl.NumberFormat("en-US", {
@@ -61,49 +92,220 @@ function readOptionalNumber(formData: FormData, name: string): number | undefine
   return Number(value);
 }
 
+function parseComparisonForm(
+  form: HTMLFormElement,
+  requiredQualityTier: (typeof qualityOrder)[number],
+  baselineModelId: string,
+) {
+  const formData = new FormData(form);
+  return workloadComparisonInputSchema.safeParse({
+    monthlyRequestVolume: readNumber(formData, "monthlyRequestVolume"),
+    averageInputTokensPerRequest: readNumber(
+      formData,
+      "averageInputTokensPerRequest",
+    ),
+    averageOutputTokensPerRequest: readNumber(
+      formData,
+      "averageOutputTokensPerRequest",
+    ),
+    requiredQualityTier,
+    cachedInputTokensPerRequest: readNumber(
+      formData,
+      "cachedInputTokensPerRequest",
+    ),
+    cacheWriteTokensPerRequest: readNumber(
+      formData,
+      "cacheWriteTokensPerRequest",
+    ),
+    cacheWriteTtlMinutes: readOptionalNumber(formData, "cacheWriteTtlMinutes"),
+    batchProcessingPreference: formData.get("batchProcessingPreference"),
+    baselineModelId,
+  });
+}
+
 export default function ModelComparison() {
-  const [requiredQualityTier, setRequiredQualityTier] =
-    useState<(typeof qualityOrder)[number]>("standard");
-  const [baselineModelId, setBaselineModelId] = useState("");
+  const storageSnapshot = useSyncExternalStore(
+    subscribeToSavedWorkloads,
+    getSavedWorkloadsSnapshot,
+    getServerSavedWorkloadsSnapshot,
+  );
+  const storageReady = storageSnapshot !== pendingSavedWorkloadsSnapshot;
+  const workloadLoad =
+    storageSnapshot === pendingSavedWorkloadsSnapshot
+      ? undefined
+      : parseSavedWorkloadsSnapshot(storageSnapshot);
+  const workloads = workloadLoad?.success ? workloadLoad.value : [];
+  const storageError =
+    workloadLoad && !workloadLoad.success ? workloadLoad.error : null;
+  const [selectedWorkloadId, setSelectedWorkloadId] = useState<
+    string | null | undefined
+  >(undefined);
+  const [workloadNameOverride, setWorkloadNameOverride] = useState<
+    string | null
+  >(null);
+  const [requiredQualityTierOverride, setRequiredQualityTierOverride] =
+    useState<(typeof qualityOrder)[number] | null>(null);
+  const [baselineModelIdOverride, setBaselineModelIdOverride] = useState<
+    string | null
+  >(null);
+  const [formVersion, setFormVersion] = useState(0);
+  const [storageWriteError, setStorageWriteError] = useState<string | null>(
+    null,
+  );
+  const [workloadStatus, setWorkloadStatus] = useState<string | null>(null);
   const [comparison, setComparison] =
     useState<WorkloadComparisonResult | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const formRef = useRef<HTMLFormElement>(null);
 
+  const activeWorkloadId =
+    selectedWorkloadId === undefined
+      ? (workloads[0]?.id ?? null)
+      : workloads.some((workload) => workload.id === selectedWorkloadId)
+        ? selectedWorkloadId
+        : null;
+
+  const selectedWorkload = workloads.find(
+    (workload) => workload.id === activeWorkloadId,
+  );
+  const activeInput = selectedWorkload?.input ?? initialComparisonInput;
+  const requiredQualityTier =
+    requiredQualityTierOverride ?? activeInput.requiredQualityTier;
   const compatibleModels = allModels.filter(
     (model) =>
       qualityOrder.indexOf(model.qualityTier) >=
       qualityOrder.indexOf(requiredQualityTier),
   );
+  const storedBaselineIsCompatible = compatibleModels.some(
+    (model) => model.id === activeInput.baselineModelId,
+  );
+  const baselineModelId =
+    baselineModelIdOverride ??
+    (storedBaselineIsCompatible ? activeInput.baselineModelId : "");
+  const currentBaselineIsCompatible = compatibleModels.some(
+    (model) => model.id === baselineModelId,
+  );
+  const workloadName =
+    workloadNameOverride ?? selectedWorkload?.name ?? "My workload";
+
+  function activateWorkload(workload: SavedWorkload) {
+    setSelectedWorkloadId(workload.id);
+    setWorkloadNameOverride(null);
+    setRequiredQualityTierOverride(null);
+    setBaselineModelIdOverride(null);
+    setFormVersion((version) => version + 1);
+    setComparison(null);
+    setWorkloadStatus(null);
+    setError(null);
+  }
+
+  function startNewWorkload(name = `Workload ${workloads.length + 1}`) {
+    setSelectedWorkloadId(null);
+    setWorkloadNameOverride(name);
+    setRequiredQualityTierOverride(initialComparisonInput.requiredQualityTier);
+    setBaselineModelIdOverride(initialComparisonInput.baselineModelId);
+    setFormVersion((version) => version + 1);
+    setComparison(null);
+    setError(null);
+    setWorkloadStatus(null);
+  }
+
+  function handleWorkloadSelection(workloadId: string) {
+    if (!workloadId) {
+      startNewWorkload();
+      return;
+    }
+
+    const workload = workloads.find((item) => item.id === workloadId);
+    if (workload) {
+      activateWorkload(workload);
+    }
+  }
+
+  function handleSaveWorkload() {
+    if (!formRef.current) {
+      return;
+    }
+
+    const parsedInput = parseComparisonForm(
+      formRef.current,
+      requiredQualityTier,
+      baselineModelId,
+    );
+    if (!parsedInput.success) {
+      setComparison(null);
+      setError(
+        parsedInput.error.issues.map((issue) => issue.message).join(" "),
+      );
+      return;
+    }
+
+    const parsedWorkload = savedWorkloadSchema.safeParse({
+      id: activeWorkloadId ?? crypto.randomUUID(),
+      name: workloadName,
+      input: parsedInput.data,
+    });
+    if (!parsedWorkload.success) {
+      setError(
+        parsedWorkload.error.issues.map((issue) => issue.message).join(" "),
+      );
+      return;
+    }
+
+    const updatedWorkloads = upsertSavedWorkload(
+      workloads,
+      parsedWorkload.data,
+    );
+    const result = saveWorkloads(updatedWorkloads);
+    if (!result.success) {
+      setStorageWriteError(result.error);
+      return;
+    }
+
+    setSelectedWorkloadId(parsedWorkload.data.id);
+    setWorkloadNameOverride(parsedWorkload.data.name);
+    setRequiredQualityTierOverride(null);
+    setBaselineModelIdOverride(null);
+    setFormVersion((version) => version + 1);
+    setStorageWriteError(null);
+    setComparison(null);
+    setError(null);
+    setWorkloadStatus("Workload saved in this browser.");
+  }
+
+  function handleDeleteWorkload() {
+    if (!activeWorkloadId) {
+      return;
+    }
+
+    const updatedWorkloads = removeSavedWorkload(
+      workloads,
+      activeWorkloadId,
+    );
+    const result = saveWorkloads(updatedWorkloads);
+    if (!result.success) {
+      setStorageWriteError(result.error);
+      return;
+    }
+
+    setComparison(null);
+    const nextWorkload = result.value[0];
+    if (nextWorkload) {
+      activateWorkload(nextWorkload);
+    } else {
+      startNewWorkload(`Workload ${result.value.length + 1}`);
+    }
+    setStorageWriteError(null);
+    setWorkloadStatus("Workload deleted from this browser.");
+  }
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const formData = new FormData(event.currentTarget);
-    const parsedInput = workloadComparisonInputSchema.safeParse({
-      monthlyRequestVolume: readNumber(formData, "monthlyRequestVolume"),
-      averageInputTokensPerRequest: readNumber(
-        formData,
-        "averageInputTokensPerRequest",
-      ),
-      averageOutputTokensPerRequest: readNumber(
-        formData,
-        "averageOutputTokensPerRequest",
-      ),
+    const parsedInput = parseComparisonForm(
+      event.currentTarget,
       requiredQualityTier,
-      cachedInputTokensPerRequest: readNumber(
-        formData,
-        "cachedInputTokensPerRequest",
-      ),
-      cacheWriteTokensPerRequest: readNumber(
-        formData,
-        "cacheWriteTokensPerRequest",
-      ),
-      cacheWriteTtlMinutes: readOptionalNumber(
-        formData,
-        "cacheWriteTtlMinutes",
-      ),
-      batchProcessingPreference: formData.get("batchProcessingPreference"),
       baselineModelId,
-    });
+    );
 
     if (!parsedInput.success) {
       setComparison(null);
@@ -121,8 +323,8 @@ export default function ModelComparison() {
   }
 
   function handleTierChange(value: (typeof qualityOrder)[number]) {
-    setRequiredQualityTier(value);
-    setBaselineModelId("");
+    setRequiredQualityTierOverride(value);
+    setBaselineModelIdOverride("");
   }
 
   return (
@@ -148,7 +350,79 @@ export default function ModelComparison() {
         </p>
       </div>
 
-      <form className="workload-form" onSubmit={handleSubmit} onChange={handleFormChange}>
+      <div className="workload-manager">
+        <label>
+          Saved workloads
+          <select
+            value={activeWorkloadId ?? ""}
+            disabled={!storageReady || workloads.length === 0}
+            onChange={(event) => handleWorkloadSelection(event.target.value)}
+          >
+            <option value="">Select a saved workload</option>
+            {workloads.map((workload) => (
+              <option key={workload.id} value={workload.id}>
+                {workload.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <div className="workload-actions">
+          <button
+            className="secondary-button"
+            type="button"
+            disabled={!storageReady}
+            onClick={() => startNewWorkload()}
+          >
+            New workload
+          </button>
+          <button
+            className="secondary-button"
+            type="button"
+            disabled={!storageReady}
+            onClick={handleSaveWorkload}
+          >
+            Save workload
+          </button>
+          <button
+            className="secondary-button"
+            type="button"
+            disabled={!storageReady || !activeWorkloadId}
+            onClick={handleDeleteWorkload}
+          >
+            Delete workload
+          </button>
+        </div>
+      </div>
+      <p className="field-help storage-note">
+        Workloads are saved in this browser only; they are not uploaded to a
+        server.
+      </p>
+      {(storageError ?? storageWriteError) && (
+        <p className="form-error" role="alert">
+          {storageWriteError ?? storageError}
+        </p>
+      )}
+      {workloadStatus && (
+        <p className="field-help" role="status">
+          {workloadStatus}
+        </p>
+      )}
+
+      <form
+        key={`${activeWorkloadId ?? "new"}-${formVersion}`}
+        ref={formRef}
+        className="workload-form"
+        onSubmit={handleSubmit}
+        onChange={handleFormChange}
+      >
+        <label className="workload-name-field">
+          Workload name
+          <input
+            name="workloadName"
+            value={workloadName}
+            onChange={(event) => setWorkloadNameOverride(event.target.value)}
+          />
+        </label>
         <div className="form-grid">
           <label>
             Monthly request volume
@@ -157,7 +431,7 @@ export default function ModelComparison() {
               type="number"
               min="1"
               step="1"
-              defaultValue="10000"
+              defaultValue={activeInput.monthlyRequestVolume}
               required
             />
           </label>
@@ -168,7 +442,7 @@ export default function ModelComparison() {
               type="number"
               min="0"
               step="1"
-              defaultValue="1000"
+              defaultValue={activeInput.averageInputTokensPerRequest}
               required
             />
           </label>
@@ -179,7 +453,7 @@ export default function ModelComparison() {
               type="number"
               min="0"
               step="1"
-              defaultValue="500"
+              defaultValue={activeInput.averageOutputTokensPerRequest}
               required
             />
           </label>
@@ -206,7 +480,9 @@ export default function ModelComparison() {
             <select
               name="baselineModelId"
               value={baselineModelId}
-              onChange={(event) => setBaselineModelId(event.target.value)}
+              onChange={(event) =>
+                setBaselineModelIdOverride(event.target.value)
+              }
               required
             >
               <option value="">Select your current model</option>
@@ -221,7 +497,7 @@ export default function ModelComparison() {
             Batch processing
             <select
               name="batchProcessingPreference"
-              defaultValue="standard"
+              defaultValue={activeInput.batchProcessingPreference}
             >
               <option value="standard">Standard for all requests</option>
               <option value="batch">Batch for all requests</option>
@@ -243,7 +519,7 @@ export default function ModelComparison() {
                 type="number"
                 min="0"
                 step="1"
-                defaultValue="0"
+                defaultValue={activeInput.cachedInputTokensPerRequest}
                 required
               />
             </label>
@@ -254,7 +530,7 @@ export default function ModelComparison() {
                 type="number"
                 min="0"
                 step="1"
-                defaultValue="0"
+                defaultValue={activeInput.cacheWriteTokensPerRequest}
                 required
               />
             </label>
@@ -265,6 +541,7 @@ export default function ModelComparison() {
                 type="number"
                 min="1"
                 step="1"
+                defaultValue={activeInput.cacheWriteTtlMinutes}
                 placeholder="Required when cache writes are entered"
               />
             </label>
@@ -290,9 +567,13 @@ export default function ModelComparison() {
           Compare models
           <span aria-hidden="true">-&gt;</span>
         </button>
-        {error && (
+        {(error ??
+          (selectedWorkload && !currentBaselineIsCompatible
+            ? "Select a current baseline model that meets the required quality tier."
+            : null)) && (
           <p className="form-error" role="alert">
-            {error}
+            {error ??
+              "Select a current baseline model that meets the required quality tier."}
           </p>
         )}
       </form>
