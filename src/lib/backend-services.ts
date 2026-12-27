@@ -122,11 +122,10 @@ async function supabaseRequest<T>(path: string, init: RequestInit): Promise<T> {
   const response = await fetch(`${env.supabaseUrl}/rest/v1/${path}`, {
     ...init,
     headers: {
-      apikey: env.supabaseServiceRoleKey!,
-      Authorization: `Bearer ${env.supabaseServiceRoleKey!}`,
-      "Content-Type": "application/json",
-      ...init.headers,
-    },
+  apikey: env.supabaseServiceRoleKey!,
+  "Content-Type": "application/json",
+  ...init.headers,
+},
     cache: "no-store",
     signal: AbortSignal.timeout(8_000),
   });
