@@ -22,6 +22,44 @@ const pricingRatesSchema = z.object({
   batchCachedInputPricePerMillionTokens: pricingValueSchema.optional(),
 });
 
+const committedCapacityPricingSchema = z
+  .object({
+    status: z.enum(["documented", "unsupported", "unknown"]),
+    multipliers: z
+      .object({
+        input: pricingValueSchema.optional(),
+        output: pricingValueSchema.optional(),
+        cachedInput: pricingValueSchema.optional(),
+        cacheWrite: pricingValueSchema.optional(),
+      })
+      .optional(),
+    appliesToRequestModes: z
+      .array(z.enum(["standard", "batch"]))
+      .nonempty()
+      .optional(),
+    pricingSourceUrl: z.url({ protocol: /^https$/ }).optional(),
+    pricingVerifiedAt: z.iso.datetime().optional(),
+  })
+  .superRefine((pricing, context) => {
+    if (pricing.status !== "documented") {
+      return;
+    }
+
+    if (
+      pricing.multipliers?.input === undefined ||
+      pricing.multipliers.output === undefined ||
+      !pricing.appliesToRequestModes?.length ||
+      !pricing.pricingSourceUrl ||
+      !pricing.pricingVerifiedAt
+    ) {
+      context.addIssue({
+        code: "custom",
+        message:
+          "Documented committed-capacity pricing requires input/output multipliers, eligible request modes, a source URL, and a verification date.",
+      });
+    }
+  });
+
 const pricingModifierSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
@@ -107,6 +145,7 @@ export const modelSchema = z
       })
       .optional(),
     pricingModifiers: z.array(pricingModifierSchema).optional(),
+    committedCapacityPricing: committedCapacityPricingSchema.optional(),
     pricingSourceUrl: z.url({ protocol: /^https$/ }),
     pricingVerifiedAt: z.iso.datetime(),
     currency: z.literal("USD"),

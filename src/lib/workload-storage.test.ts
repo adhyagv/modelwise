@@ -11,6 +11,7 @@ import {
 const firstWorkload: SavedWorkload = {
   id: "workload-1",
   name: "Support assistant",
+  description: "Customer support assistant handling 1,000 requests each month.",
   input: {
     monthlyRequestVolume: 1_000,
     averageInputTokensPerRequest: 500,
@@ -20,6 +21,7 @@ const firstWorkload: SavedWorkload = {
     cacheWriteTokensPerRequest: 0,
     batchProcessingPreference: "standard",
     baselineModelId: "gpt-4.1-mini",
+    routingAllocations: [],
   },
 };
 
@@ -66,6 +68,119 @@ describe("saved workload persistence", () => {
     expect(saved).toEqual({ success: true, value: [firstWorkload] });
     expect(storage.getItem(savedWorkloadsStorageKey)).not.toBeNull();
     expect(loadSavedWorkloads(storage)).toEqual(saved);
+  });
+
+  it("persists and restores the exact plain-English workload description", () => {
+    const storage = new MemoryStorage();
+    const description =
+      "  Customer support assistant: 100,000 monthly requests, 1,000 input tokens, and 500 output tokens.  ";
+    const workload = { ...firstWorkload, description };
+
+    const saved = saveWorkloads([workload], storage);
+    expect(saved.success).toBe(true);
+    expect(storage.getItem(savedWorkloadsStorageKey)).toContain(description);
+    expect(loadSavedWorkloads(storage)).toMatchObject({
+      success: true,
+      value: [{ id: workload.id, description }],
+    });
+  });
+
+  it("loads older saved workloads without a description as an empty description", () => {
+    const storage = new MemoryStorage();
+    const olderWorkload = { ...firstWorkload } as Partial<SavedWorkload>;
+    delete olderWorkload.description;
+    storage.setItem(savedWorkloadsStorageKey, JSON.stringify([olderWorkload]));
+
+    expect(loadSavedWorkloads(storage)).toMatchObject({
+      success: true,
+      value: [{ id: firstWorkload.id, description: "" }],
+    });
+  });
+
+  it("persists explicit route shares with a saved workload", () => {
+    const storage = new MemoryStorage();
+    const routedWorkload: SavedWorkload = {
+      ...firstWorkload,
+      input: {
+        ...firstWorkload.input,
+        routingAllocations: [
+          { modelId: "gpt-6.3-astra", percentage: 70 },
+          { modelId: "claude-sonnet-5.5", percentage: 30 },
+        ],
+      },
+    };
+    const saved = saveWorkloads([routedWorkload], storage);
+
+    expect(saved.success).toBe(true);
+    expect(loadSavedWorkloads(storage)).toMatchObject({
+      success: true,
+      value: [{ input: { routingAllocations: routedWorkload.input.routingAllocations } }],
+    });
+  });
+
+  it("round-trips reviewed intake fields and provenance", () => {
+    const workloadWithIntake: SavedWorkload = {
+      ...firstWorkload,
+      intakeWorkload: {
+        id: "intake-1",
+        name: "Support assistant",
+        provider: "Anthropic",
+        model: "Claude Sonnet",
+        monthlyRequestVolume: 1_000,
+        averageInputTokensPerRequest: 500,
+        averageOutputTokensPerRequest: 200,
+        taskType: "Customer support",
+        requiredQualityTier: "standard",
+        repeatedPrefixPercentage: 20,
+        batchEligiblePercentage: 0,
+      },
+      intakeFieldSources: {
+        id: "defaulted",
+        name: "provided",
+        provider: "provided",
+        model: "provided",
+        monthlyRequestVolume: "provided",
+        averageInputTokensPerRequest: "provided",
+        averageOutputTokensPerRequest: "provided",
+        taskType: "provided",
+        requiredQualityTier: "inferred",
+        repeatedPrefixPercentage: "edited",
+        batchEligiblePercentage: "defaulted",
+      },
+    };
+    const storage = new MemoryStorage();
+
+    expect(saveWorkloads([workloadWithIntake], storage)).toEqual({
+      success: true,
+      value: [workloadWithIntake],
+    });
+    expect(loadSavedWorkloads(storage)).toEqual({
+      success: true,
+      value: [workloadWithIntake],
+    });
+  });
+
+  it("rejects stored intake data without matching field provenance", () => {
+    const storage = new MemoryStorage();
+    const withoutSources = {
+      ...firstWorkload,
+      intakeWorkload: {
+        id: "intake-1",
+        name: "Support assistant",
+        provider: "Anthropic",
+        model: "Claude Sonnet",
+        monthlyRequestVolume: 1_000,
+        averageInputTokensPerRequest: 500,
+        averageOutputTokensPerRequest: 200,
+        taskType: "Customer support",
+        requiredQualityTier: "standard",
+        repeatedPrefixPercentage: 20,
+        batchEligiblePercentage: 0,
+      },
+    };
+    storage.setItem(savedWorkloadsStorageKey, JSON.stringify([withoutSources]));
+
+    expect(loadSavedWorkloads(storage).success).toBe(false);
   });
 
   it.each([

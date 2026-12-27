@@ -1,7 +1,7 @@
 # Model Catalogue Pricing Audit
 
-**Checked:** 2026-12-24  
-**Scope:** All 18 entries loaded by `src/data/model-registry.ts`, including the OpenAI catalogue in `src/data/models.ts`.  
+**Checked:** 2026-12-24
+**Scope:** All 18 entries loaded by `src/data/model-registry.ts`, including the OpenAI catalogue in `src/data/models.ts`.
 **Evidence standard:** Provider-owned documentation only. Existing catalogue values, comments, and `pricingVerifiedAt` values were not used as evidence. Prices below are USD per 1 million tokens unless otherwise specified.
 
 Status labels apply to the field named in each table column:

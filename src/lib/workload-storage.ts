@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { workloadComparisonInputSchema } from "@/types/workload-comparison";
+import { workloadSchema } from "@/types/workload";
+import { workloadIntakeFieldSourcesSchema } from "@/types/workload-intake";
 
 export const savedWorkloadsStorageKey = "modelwise.saved-workloads.v1";
 export const pendingSavedWorkloadsSnapshot = Symbol("pending-workloads");
@@ -7,7 +9,19 @@ export const pendingSavedWorkloadsSnapshot = Symbol("pending-workloads");
 export const savedWorkloadSchema = z.object({
   id: z.string().min(1),
   name: z.string().trim().min(1),
+  // Optional for backward compatibility with workloads saved before descriptions were persisted.
+  description: z.string().max(4_000).default(""),
   input: workloadComparisonInputSchema,
+  intakeWorkload: workloadSchema.optional(),
+  intakeFieldSources: workloadIntakeFieldSourcesSchema.optional(),
+}).superRefine((workload, context) => {
+  if (Boolean(workload.intakeWorkload) !== Boolean(workload.intakeFieldSources)) {
+    context.addIssue({
+      code: "custom",
+      message: "Intake workload data and its field sources must be stored together.",
+      path: ["intakeFieldSources"],
+    });
+  }
 });
 
 export const savedWorkloadsSchema = z.array(savedWorkloadSchema);

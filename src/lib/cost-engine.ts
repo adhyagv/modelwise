@@ -17,6 +17,12 @@ export type CostIssueCode =
   | "batch-unsupported"
   | "batch-eligibility-unknown"
   | "batch-rate-unavailable"
+  | "commitment-unsupported"
+  | "commitment-eligibility-unknown"
+  | "commitment-pricing-unknown"
+  | "commitment-rate-unavailable"
+  | "commitment-mode-unsupported"
+  | "commitment-stacking-unknown"
   | "cache-unsupported"
   | "cache-capability-unknown"
   | "cache-pricing-unknown"
@@ -42,11 +48,21 @@ export interface CostIssue {
 
 export interface CostLineItem {
   category: TokenCategory;
+  requestMode: "standard" | "batch";
+  committedCapacityPercentage: number;
+  committedCapacityMultiplier: number;
   tokens: number;
   requestCount: number;
   ratePerMillionTokens: number;
   multiplier: number;
   costUsd: number;
+}
+
+export interface CostPricingSource {
+  name: string;
+  provider: string;
+  pricingSourceUrl: string;
+  pricingVerifiedAt: string;
 }
 
 interface CostResultMetadata {
@@ -58,6 +74,7 @@ interface CostResultMetadata {
     pricingVerifiedAt: string;
   };
   lineItems: CostLineItem[];
+  pricingSources: CostPricingSource[];
   warnings: string[];
 }
 
@@ -77,6 +94,9 @@ export type CostResult =
 
 interface InternalLineItem {
   category: TokenCategory;
+  requestMode: "standard" | "batch";
+  committedCapacityPercentage: number;
+  committedCapacityMultiplier: Rational;
   tokens: number;
   requestCount: number;
   rate: Rational;
@@ -693,27 +713,6 @@ function resolveRate(
 ): Rational | undefined {
   const usage = request.usage;
 
-  if (usage.isBatch) {
-    if (model.supportsBatch === "unknown") {
-      addIssue(
-        state,
-        "batch-eligibility-unknown",
-        "Batch eligibility is not documented for this model.",
-        category,
-      );
-      return undefined;
-    }
-    if (!model.supportsBatch) {
-      addIssue(
-        state,
-        "batch-unsupported",
-        "Batch requests are not supported for this model.",
-        category,
-      );
-      return undefined;
-    }
-  }
-
   if (category === "cached-input" || category === "cache-write") {
     if (model.supportsPromptCaching === "unknown") {
       addIssue(
@@ -777,6 +776,93 @@ function resolveRate(
   return undefined;
 }
 
+function committedCapacityMultiplier(
+  model: Model,
+  request: CostRequest,
+  category: TokenCategory | undefined,
+  state: CalculationState,
+): Rational | undefined {
+  const percentage = request.usage.committedCapacityPercentage ?? 0;
+  if (percentage === 0) {
+    return ONE;
+  }
+
+  const pricing = model.committedCapacityPricing;
+  if (!pricing || pricing.status === "unknown") {
+    addIssue(
+      state,
+      "commitment-eligibility-unknown",
+      "Committed-capacity eligibility and pricing are not documented for this model.",
+      category,
+    );
+    return undefined;
+  }
+  if (pricing.status === "unsupported") {
+    addIssue(
+      state,
+      "commitment-unsupported",
+      "Committed-capacity pricing is not supported for this model.",
+      category,
+    );
+    return undefined;
+  }
+
+  const requestMode = request.usage.isBatch ? "batch" : "standard";
+  if (!pricing.appliesToRequestModes?.includes(requestMode)) {
+    addIssue(
+      state,
+      "commitment-mode-unsupported",
+      `Committed-capacity pricing is not documented for ${requestMode} requests.`,
+      category,
+    );
+    return undefined;
+  }
+
+  if (
+    (request.pricingContext?.selectedModifierIds?.length ?? 0) > 0 ||
+    (category
+      ? (model.timePricingSchedule?.appliesTo.some((item) =>
+          isTimeCategory(item, category),
+        ) ?? false)
+      : (model.timePricingSchedule?.appliesTo.length ?? 0) > 0)
+  ) {
+    addIssue(
+      state,
+      "commitment-stacking-unknown",
+      "Combining committed-capacity pricing with selected or time-based pricing modifiers is not documented.",
+      category,
+    );
+    return undefined;
+  }
+
+  if (category === undefined) {
+    return ONE;
+  }
+  const categoryKey =
+    category === "cached-input"
+      ? "cachedInput"
+      : category === "cache-write"
+        ? "cacheWrite"
+        : category;
+  const committedRateMultiplier = pricing.multipliers?.[categoryKey];
+  if (committedRateMultiplier === undefined) {
+    addIssue(
+      state,
+      "commitment-rate-unavailable",
+      `A committed-capacity ${category} rate is not documented for this model.`,
+      category,
+    );
+    return undefined;
+  }
+
+  const committedShare = decimalRational(percentage / 100);
+  const standardShare = decimalRational((100 - percentage) / 100);
+  return add(
+    standardShare,
+    multiply(committedShare, decimalRational(committedRateMultiplier)),
+  );
+}
+
 function computeRequest(
   model: Model,
   request: CostRequest,
@@ -795,7 +881,30 @@ function computeRequest(
   const tier = activeContextTier(model, usage.inputTokens);
   const issueCountBeforeSelection = state.issues.length;
   const modifiers = selectedModifiers(model, request, state);
+  if (usage.isBatch && model.supportsBatch === "unknown") {
+    addIssue(
+      state,
+      "batch-eligibility-unknown",
+      "Batch eligibility is not documented for this model.",
+    );
+  } else if (usage.isBatch && !model.supportsBatch) {
+    addIssue(
+      state,
+      "batch-unsupported",
+      "Batch requests are not supported for this model.",
+    );
+  }
   if (state.issues.length > issueCountBeforeSelection) {
+    return state;
+  }
+  if (
+    committedCapacityMultiplier(
+      model,
+      request,
+      undefined,
+      state,
+    ) === undefined
+  ) {
     return state;
   }
 
@@ -812,9 +921,19 @@ function computeRequest(
     }
 
     const rate = resolveRate(model, request, category, tier, modifiers, state);
-    if (!rate) {
+    if (rate === undefined) {
       continue;
     }
+    const commitmentMultiplier = committedCapacityMultiplier(
+      model,
+      request,
+      category,
+      state,
+    );
+    if (commitmentMultiplier === undefined) {
+      continue;
+    }
+    const effectiveRate = multiply(rate, commitmentMultiplier);
 
     const modifier = selectedModifierMultiplier(modifiers, category, state);
     if (!modifier) {
@@ -841,7 +960,7 @@ function computeRequest(
     const lineCost = divideByInteger(
       multiply(
         multiply(
-          multiply(rate, rational(BigInt(tokens), BigInt(1))),
+          multiply(effectiveRate, rational(BigInt(tokens), BigInt(1))),
           rational(BigInt(requestCount), BigInt(1)),
         ),
         combinedMultiplier,
@@ -851,9 +970,13 @@ function computeRequest(
     state.total = add(state.total, lineCost);
     state.lineItems.push({
       category,
+      requestMode: usage.isBatch ? "batch" : "standard",
+      committedCapacityPercentage:
+        usage.committedCapacityPercentage ?? 0,
       tokens,
       requestCount,
       rate,
+      committedCapacityMultiplier: commitmentMultiplier,
       multiplier: combinedMultiplier,
       cost: lineCost,
     });
@@ -881,10 +1004,14 @@ function resultFromState(model: Model, state: CalculationState): CostResult {
   for (const line of state.lineItems) {
     const ratePerMillionTokens = asNumber(line.rate);
     const multiplier = asNumber(line.multiplier);
+    const committedCapacityMultiplier = asNumber(
+      line.committedCapacityMultiplier,
+    );
     const costUsd = asNumber(line.cost);
     if (
       !Number.isFinite(ratePerMillionTokens) ||
       !Number.isFinite(multiplier) ||
+      !Number.isFinite(committedCapacityMultiplier) ||
       !Number.isFinite(costUsd)
     ) {
       addIssue(
@@ -897,6 +1024,9 @@ function resultFromState(model: Model, state: CalculationState): CostResult {
     }
     lineItems.push({
       category: line.category,
+      requestMode: line.requestMode,
+      committedCapacityPercentage: line.committedCapacityPercentage,
+      committedCapacityMultiplier,
       tokens: line.tokens,
       requestCount: line.requestCount,
       ratePerMillionTokens,
@@ -911,6 +1041,29 @@ function resultFromState(model: Model, state: CalculationState): CostResult {
     pricingSourceUrl: model.pricingSourceUrl,
     pricingVerifiedAt: model.pricingVerifiedAt,
   };
+  const pricingSources: CostPricingSource[] = [
+    {
+      name: model.name,
+      provider: model.provider,
+      pricingSourceUrl: model.pricingSourceUrl,
+      pricingVerifiedAt: model.pricingVerifiedAt,
+    },
+  ];
+  if (
+    state.lineItems.some(
+      (line) => line.committedCapacityPercentage > 0,
+    ) &&
+    model.committedCapacityPricing?.status === "documented" &&
+    model.committedCapacityPricing.pricingSourceUrl &&
+    model.committedCapacityPricing.pricingVerifiedAt
+  ) {
+    pricingSources.push({
+      name: `${model.name} committed capacity`,
+      provider: model.provider,
+      pricingSourceUrl: model.committedCapacityPricing.pricingSourceUrl,
+      pricingVerifiedAt: model.committedCapacityPricing.pricingVerifiedAt,
+    });
+  }
 
   if (state.issues.length > 0 || knownSubtotalUsd === undefined) {
     return {
@@ -920,6 +1073,7 @@ function resultFromState(model: Model, state: CalculationState): CostResult {
         ? {}
         : { knownSubtotalUsd }),
       lineItems,
+      pricingSources,
       issues: state.issues,
       warnings,
     };
@@ -931,6 +1085,7 @@ function resultFromState(model: Model, state: CalculationState): CostResult {
     knownSubtotalUsd,
     totalUsd: knownSubtotalUsd,
     lineItems,
+    pricingSources,
     issues: [],
     warnings,
   };

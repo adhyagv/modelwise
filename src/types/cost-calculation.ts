@@ -38,6 +38,7 @@ const tokenUsageSchema = z
     cacheWriteTokens: safeTokenCountSchema.optional(),
     outputTokens: safeTokenCountSchema,
     isBatch: z.boolean(),
+    committedCapacityPercentage: z.number().min(0).max(100).default(0),
     cacheWriteTtlMinutes: z.number().int().positive().optional(),
   })
   .superRefine((usage, context) => {

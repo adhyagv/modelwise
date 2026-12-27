@@ -81,6 +81,39 @@ describe("workloadComparisonInputSchema", () => {
       ).success,
     ).toBe(true);
   });
+
+  it("requires unique routed models whose integer shares total 100%", () => {
+    expect(
+      workloadComparisonInputSchema.safeParse(
+        input({
+          routingAllocations: [
+            { modelId: "one", percentage: 60 },
+            { modelId: "two", percentage: 40 },
+          ],
+        }),
+      ).success,
+    ).toBe(true);
+    expect(
+      workloadComparisonInputSchema.safeParse(
+        input({
+          routingAllocations: [
+            { modelId: "one", percentage: 60 },
+            { modelId: "two", percentage: 30 },
+          ],
+        }),
+      ).success,
+    ).toBe(false);
+    expect(
+      workloadComparisonInputSchema.safeParse(
+        input({
+          routingAllocations: [
+            { modelId: "one", percentage: 60 },
+            { modelId: "one", percentage: 40 },
+          ],
+        }),
+      ).success,
+    ).toBe(false);
+  });
 });
 
 describe("compareWorkloadAcrossModels", () => {
@@ -151,8 +184,10 @@ describe("compareWorkloadAcrossModels", () => {
     expect(result.ranked[0].estimatedMonthlyCostUsd).toBe(5);
     expect(result.ranked[0].costPerRequestUsd).toBe(0.5);
     expect(result.ranked[0].potentialMonthlySavingsUsd).toBe(5);
+    expect(result.ranked[0].potentialAnnualSavingsUsd).toBe(60);
     expect(result.ranked[0].savingsPercentage).toBe(50);
     expect(result.ranked[3].potentialMonthlySavingsUsd).toBe(-10);
+    expect(result.ranked[3].potentialAnnualSavingsUsd).toBe(-120);
     expect(result.ranked[3].savingsPercentage).toBe(-100);
   });
 
@@ -196,6 +231,167 @@ describe("compareWorkloadAcrossModels", () => {
       throw new Error("Expected the baseline price to be complete.");
     }
     expect(result.baseline.estimatedMonthlyCostUsd).toBe(5);
+  });
+
+  it("compares cache, Batch, and documented 20% commitment independently", () => {
+    const pricedModel = modelSchema.parse({
+      ...model("baseline", 1),
+      inputPricePerMillionTokens: 1,
+      outputPricePerMillionTokens: 1,
+      cachedInputPricingStatus: "documented-discount",
+      cachedInputPricePerMillionTokens: 0.5,
+      batchInputPricePerMillionTokens: 0.5,
+      batchOutputPricePerMillionTokens: 0.5,
+      committedCapacityPricing: {
+        status: "documented",
+        multipliers: { input: 0.5, output: 0.5 },
+        appliesToRequestModes: ["standard"],
+        pricingSourceUrl: "https://provider.example/pricing",
+        pricingVerifiedAt: "2026-01-01T00:00:00.000Z",
+      },
+    });
+    const result = compareWorkloadAcrossModels(
+      input({
+        monthlyRequestVolume: 10,
+        averageInputTokensPerRequest: 1_000_000,
+        averageOutputTokensPerRequest: 0,
+        requiredQualityTier: "low",
+        cachedInputTokensPerRequest: 500_000,
+        baselineModelId: "baseline",
+      }),
+      [pricedModel],
+      "2026-05-01T12:00:00.000Z",
+    );
+    const scenarios = result.optimizationScenarios[0];
+
+    expect(result.calculatedAt).toBe("2026-05-01T12:00:00.000Z");
+    expect(scenarios.promptCaching).toMatchObject({
+      status: "complete",
+      baselineMonthlyCostUsd: 10,
+      estimatedMonthlyCostUsd: 7.5,
+      monthlySavingsUsd: 2.5,
+      annualSavingsUsd: 30,
+    });
+    expect(scenarios.batch).toMatchObject({
+      status: "complete",
+      baselineMonthlyCostUsd: 10,
+      estimatedMonthlyCostUsd: 5,
+      monthlySavingsUsd: 5,
+      annualSavingsUsd: 60,
+    });
+    expect(scenarios.committedCapacity).toMatchObject({
+      status: "complete",
+      baselineMonthlyCostUsd: 10,
+      estimatedMonthlyCostUsd: 9,
+      monthlySavingsUsd: 1,
+      annualSavingsUsd: 12,
+    });
+    expect(
+      scenarios.committedCapacity.lineItems[0]
+        .committedCapacityMultiplier,
+    ).toBe(0.9);
+    expect(scenarios.committedCapacity.pricingSources).toHaveLength(2);
+  });
+
+  it("does not claim commitment savings when pricing is undocumented", () => {
+    const result = compareWorkloadAcrossModels(
+      input({
+        requiredQualityTier: "low",
+        baselineModelId: "baseline",
+      }),
+      [model("baseline", 1)],
+    );
+
+    expect(result.optimizationScenarios[0].committedCapacity.status).toBe(
+      "incomplete",
+    );
+    expect(
+      result.optimizationScenarios[0].committedCapacity.issues,
+    ).toContainEqual(
+      expect.objectContaining({ code: "commitment-eligibility-unknown" }),
+    );
+    expect(
+      result.optimizationScenarios[0].committedCapacity.monthlySavingsUsd,
+    ).toBeUndefined();
+  });
+
+  it("calculates explicit route splits with deterministic integer request counts", () => {
+    const result = compareWorkloadAcrossModels(
+      input({
+        monthlyRequestVolume: 3,
+        requiredQualityTier: "low",
+        baselineModelId: "baseline",
+        routingAllocations: [
+          { modelId: "baseline", percentage: 50 },
+          { modelId: "cheaper", percentage: 50 },
+        ],
+      }),
+      [model("baseline", 1), model("cheaper", 0.5)],
+      "2026-05-01T12:00:00.000Z",
+    );
+
+    expect(result.routing.status).toBe("complete");
+    if (result.routing.status !== "complete") {
+      throw new Error("Expected routing prices to be complete.");
+    }
+    expect(
+      result.routing.allocations.map(({ modelId, requestCount }) => [
+        modelId,
+        requestCount,
+      ]),
+    ).toEqual([
+      ["baseline", 2],
+      ["cheaper", 1],
+    ]);
+    expect(result.routing.estimatedMonthlyCostUsd).toBe(0.00375);
+    expect(result.routing.monthlySavingsUsd).toBe(0.00075);
+    expect(result.routing.annualSavingsUsd).toBe(0.009);
+  });
+
+  it("excludes route mixes with unknown models or incomplete price data", () => {
+    const unknownModel = compareWorkloadAcrossModels(
+      input({
+        requiredQualityTier: "low",
+        baselineModelId: "baseline",
+        routingAllocations: [{ modelId: "not-catalogued", percentage: 100 }],
+      }),
+      [model("baseline", 1)],
+    );
+    const incompletePricing = compareWorkloadAcrossModels(
+      input({
+        requiredQualityTier: "low",
+        baselineModelId: openAIModels[0].id,
+        routingAllocations: [{ modelId: "deepseek-flash", percentage: 100 }],
+      }),
+    );
+
+    expect(unknownModel.routing).toMatchObject({
+      status: "incomplete",
+      reason: expect.stringContaining("not in the model catalogue"),
+    });
+    expect(incompletePricing.routing).toMatchObject({
+      status: "incomplete",
+      reason: expect.stringContaining("incomplete pricing"),
+      issues: expect.arrayContaining([
+        expect.objectContaining({ code: "pricing-date-required" }),
+      ]),
+    });
+  });
+
+  it("rejects a route model below the required quality tier", () => {
+    const result = compareWorkloadAcrossModels(
+      input({
+        requiredQualityTier: "standard",
+        baselineModelId: "baseline",
+        routingAllocations: [{ modelId: "low", percentage: 100 }],
+      }),
+      [model("baseline", 1), model("low", 0.5, "low")],
+    );
+
+    expect(result.routing).toMatchObject({
+      status: "incomplete",
+      reason: expect.stringContaining("below the required standard"),
+    });
   });
 
   it("includes only models at or above the required quality tier", () => {

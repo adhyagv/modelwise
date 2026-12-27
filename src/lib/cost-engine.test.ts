@@ -144,6 +144,38 @@ describe("calculateRequestCost", () => {
     );
   });
 
+  it("validates Batch eligibility even when all token categories are zero", () => {
+    const unsupported = calculateRequestCost(
+      withModel(openAIModels[0], { supportsBatch: false }),
+      request({ inputTokens: 0, outputTokens: 0, isBatch: true }),
+    );
+    const unknown = calculateRequestCost(
+      withModel(openAIModels[0], { supportsBatch: "unknown" }),
+      request({ inputTokens: 0, outputTokens: 0, isBatch: true }),
+    );
+
+    expect(unsupported.status).toBe("incomplete");
+    expect(unsupported.issues).toContainEqual(
+      expect.objectContaining({ code: "batch-unsupported" }),
+    );
+    expect(unknown.status).toBe("incomplete");
+    expect(unknown.issues).toContainEqual(
+      expect.objectContaining({ code: "batch-eligibility-unknown" }),
+    );
+  });
+
+  it("does not imply commitment eligibility from zero-token usage", () => {
+    const result = calculateRequestCost(
+      openAIModels[0],
+      request({ committedCapacityPercentage: 20 }),
+    );
+
+    expect(result.status).toBe("incomplete");
+    expect(result.issues).toContainEqual(
+      expect.objectContaining({ code: "commitment-eligibility-unknown" }),
+    );
+  });
+
   it("uses the long-context rate only above the OpenAI boundary", () => {
     const atBoundary = calculateRequestCost(
       openAIModels[0],

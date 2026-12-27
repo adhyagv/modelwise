@@ -39,9 +39,31 @@ Prices in the report are USD per million tokens unless stated otherwise.
   not collect a timestamp or holiday status.
 - Regional/service modifiers are only applied when explicitly selected by
   engine callers. The comparison UI currently uses base/global pricing.
+- The displayed primary comparison uses the selected Standard or Batch mode
+  and the user's explicit cache-token inputs. Separate optimization scenarios
+  compare caching and Batch independently against that model's standard,
+  uncached estimate; the UI does not add their deltas together.
+- The Batch scenario assumes all monthly requests are Batch-eligible, then
+  requires the catalogue to document both Batch eligibility and the applicable
+  rates. It does not infer eligibility from the workload's batch-eligible
+  percentage.
+- The committed-capacity scenario allocates 20% of token usage to a
+  model-specific documented committed rate and 80% to the standard rate:
+  `blended rate = 0.80 × standard rate + 0.20 × committed rate`. The 20% is a
+  workload-share assumption, not a price discount or a claim that capacity is
+  available. A result is incomplete unless rate multipliers, request-mode
+  eligibility, source URL, and verification date are present. No current
+  catalogue entry has verified commitment rates, so no production savings
+  should be inferred.
+- The route scenario costs only the explicit user-provided model shares using
+  standard, uncached rates. It uses largest-remainder allocation for monthly
+  integer request counts and compares against the same baseline model on
+  standard, uncached pricing. It is not task-aware automatic routing.
 - Incomplete pricing produces an exclusion reason rather than a definitive
   ranked total.
 - The engine rounds a completed USD estimate once to six decimal places.
+  Annual figures are a deterministic 12× annualization of the rounded monthly
+  amount; they do not forecast future price changes or traffic variation.
 
 ## Audit snapshot note
 
@@ -52,3 +74,19 @@ input, time schedules, and pricing modifiers. Do not use that historical
 section as a description of the current code; see
 [ARCHITECTURE.md](./ARCHITECTURE.md) and the current files under `src/types/`
 and `src/lib/`.
+
+
+## Gemini workload-intake budget guard
+
+The workload-intake route currently targets `gemini-3.8-flash`. Google's
+pricing page states introductory input/output rates of **$0.75 / $3.75 per
+million tokens through December 31, 2026**, increasing to **$1.50 / $7.50 from
+January 1, 2027**. The server budget guard switches rates on that UTC date.
+It reserves against a conservative character-based input-token estimate,
+includes a 1,024 output-token cap, and blocks additional reservations after
+$4.50 per UTC day per warm server process. This is a protective estimate, not
+a billing meter or a project-wide cap across multiple serverless instances.
+
+Source: [Google Cloud Model Garden pricing](https://cloud.google.com/model-garden/pricing),
+accessed 2026-12-27. The page also states that requests returning non-200
+HTTP responses are not charged for input/output tokens.

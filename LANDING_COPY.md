@@ -4,9 +4,9 @@
 
 The homepage currently displays:
 
-> **LLM COST OPTIMIZER**  
-> **Savings you can trust.**  
-> Understand your AI API spending and discover smarter ways to optimise costs.  
+> **LLM COST OPTIMIZER**
+> **Savings you can trust.**
+> Understand your AI API spending and discover smarter ways to optimise costs.
 > **Analyse My AI Costs**
 
 The comparison section asks users to enter a workload and compares model
@@ -27,7 +27,7 @@ Models with unresolved pricing context are excluded with an explanation.
 
 This wording is a proposal, not current page copy:
 
-> **Compare LLM API costs for your workload.**  
+> **Compare LLM API costs for your workload.**
 > Enter request volume and token estimates to compare documented catalogue
 > prices, see the assumptions, and review pricing gaps before making a change.
 

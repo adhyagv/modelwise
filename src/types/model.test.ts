@@ -87,6 +87,31 @@ describe("modelSchema", () => {
     }
   });
 
+  it("requires documented commitment metadata before accepting commitment rates", () => {
+    expect(
+      modelSchema.safeParse({
+        ...validModel,
+        committedCapacityPricing: {
+          status: "documented",
+          multipliers: { input: 0.8, output: 0.8 },
+          appliesToRequestModes: ["standard"],
+          pricingSourceUrl: "https://provider.example/commitment",
+          pricingVerifiedAt: "2026-12-23T00:00:00.000Z",
+        },
+      }).success,
+    ).toBe(true);
+    expect(
+      modelSchema.safeParse({
+        ...validModel,
+        committedCapacityPricing: {
+          status: "documented",
+          multipliers: { input: 0.8 },
+          appliesToRequestModes: ["standard"],
+        },
+      }).success,
+    ).toBe(false);
+  });
+
   it.each([
     ["negative input price", { inputPricePerMillionTokens: -0.01 }],
     ["negative output price", { outputPricePerMillionTokens: -0.01 }],
